@@ -1,0 +1,61 @@
+# Data broker removal web front end, with Docker Compose.
+#
+#   cd webapp/docker
+#   cp fdb-web.env.example fdb-web.env      # then fill it in
+#   docker compose up -d --build
+#   docker compose logs -f
+#
+# Two containers from one image: "web" serves the pages, "daily" runs the morning routine for everyone
+# (new brokers, next letters, reminders, mailbox replies) and then emails anyone with something waiting.
+# They share one volume; the tool's own file lock keeps them from writing over each other.
+
+name: fdb-web
+
+x-common: &common
+  image: fdb-web:local
+  build:
+    context: ../..
+    dockerfile: webapp/docker/Dockerfile
+  restart: unless-stopped
+  env_file: fdb-web.env
+  volumes:
+    - fdb-data:/data
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  web:
+    <<: *common
+    # Option A: Nginx Proxy Manager runs on ANOTHER machine. Publish the port, and in fdb-web.env set
+    # FDB_WEB_TRUSTED_PROXIES to that machine's LAN address.
+    ports:
+      - "8088:8088"
+    # Option B: Nginx Proxy Manager runs in Docker on THIS machine. Delete "ports:" above, uncomment the
+    # networks lines here and at the bottom, point NPM's proxy host at  http://fdb-web:8088,  and set
+    # FDB_WEB_TRUSTED_PROXIES to that network's subnet (docker network inspect <name> shows it).
+    # networks:
+    #   default:
+    #   npm:
+    #     aliases:
+    #       - fdb-web
+
+  daily:
+    <<: *common
+    command: ["python", "/app/webapp/run.py", "daily"]
+    depends_on:
+      - web
+    healthcheck:
+      disable: true
+
+volumes:
+  fdb-data:
+
+# networks:
+#   npm:
+#     external: true
+#     name: npm_default        # the network your NPM container is on

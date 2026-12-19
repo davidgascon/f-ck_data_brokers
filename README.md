@@ -200,6 +200,12 @@ python fuck_data_brokers.py noid req-1a2b3c4d
 
 The request carries on in writing without the form. See [What happens when I refuse to send ID?](#what-happens-when-i-refuse-to-send-id)
 
+## Host it for family and friends
+
+`webapp/` is a small web server that lets one copy on a home server serve several people, each with their own private
+records: sign-in through authentik, new accounts by invitation code, a dashboard with buttons that open each letter in
+the person's own mail app, and email notes when something waits for them. See [webapp/README.md](webapp/README.md).
+
 ## Use it with your AI
 
 The tool is also an MCP server, so an AI assistant that supports MCP can do the boring part for you. Add this to your AI app's MCP settings, with the real path to the file:

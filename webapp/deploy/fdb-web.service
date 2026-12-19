@@ -1,0 +1,33 @@
+[Unit]
+Description=Data broker removal web front end
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fdb-web
+Group=fdb-web
+EnvironmentFile=/etc/fdb-web.env
+WorkingDirectory=/var/lib/fdb-web
+ExecStart=/usr/bin/python3 /opt/f-ck_data_brokers/webapp/run.py serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# Hardening: it needs to write its own data folder and nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/fdb-web
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

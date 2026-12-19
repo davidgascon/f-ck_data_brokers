@@ -1,0 +1,6 @@
+*
+!src/
+!webapp/fdb_web/
+!webapp/run.py
+**/__pycache__
+**/*.pyc

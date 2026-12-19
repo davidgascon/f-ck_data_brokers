@@ -1,0 +1,21 @@
+[Unit]
+Description=Data broker removal: daily routine for everyone, then notes to people with something waiting
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=fdb-web
+Group=fdb-web
+EnvironmentFile=/etc/fdb-web.env
+WorkingDirectory=/var/lib/fdb-web
+ExecStart=/usr/bin/python3 /opt/f-ck_data_brokers/webapp/run.py refresh-all
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/fdb-web
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
