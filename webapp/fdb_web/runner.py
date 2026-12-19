@@ -10,7 +10,7 @@ from . import users
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'worker.py')
 
 # What a signed-in person may ask the tool for through the web pages. Anything else is refused before a process starts.
-ALLOWED = {'dashboard', 'fdb_setup', 'fdb_import_brokers', 'fdb_write_letters', 'fdb_mark_sent', 'fdb_read_reply', 'fdb_skip_brokers',
+ALLOWED = {'dashboard', 'write_ranked', 'fdb_setup', 'fdb_import_brokers', 'fdb_write_letters', 'fdb_mark_sent', 'fdb_read_reply', 'fdb_skip_brokers',
            'fdb_form_demands_id', 'fdb_form_problem', 'fdb_chase', 'fdb_routine', 'fdb_check_inbox', 'fdb_more', 'fdb_status', 'fdb_check_form'}
 
 SLOW = {'fdb_import_brokers': 300, 'fdb_routine': 600, 'fdb_check_inbox': 600}

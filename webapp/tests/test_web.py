@@ -169,9 +169,12 @@ class RoundTripTests(unittest.TestCase):
             self.assertEqual(status, 303, 'setup')
             page = web.ask('GET', '/', PERSON)[2]
             self.assertIn('brokers on the list', page)
-            self.assertEqual(web.ask('POST', '/letters', PERSON, {'token': token, 'accept': 'yes'})[0], 303)
+            self.assertIn('<select id="count" name="count"', page)
+            self.assertIn('Next in line', page)
+            self.assertEqual(web.ask('POST', '/letters', PERSON, {'token': token, 'accept': 'yes', 'count': '20'})[0], 303)
             page = web.ask('GET', '/', PERSON)[2]
             self.assertIn('Ready to send (20)', page)
+            self.assertIn('registered in California', page.split('Next in line')[1][:3000])
             self.assertIn('href="mailto:', page)
             self.assertIn('https://mail.google.com/mail/?view=cm', page)
             ref = re.search(r'name="ref" value="(req-[0-9a-f]+)"', page).group(1)
@@ -179,6 +182,10 @@ class RoundTripTests(unittest.TestCase):
             page = web.ask('GET', '/', PERSON)[2]
             self.assertIn('Recorded as sent: ' + ref, page)
             self.assertIn('Ready to send (19)', page)
+            web.ask('POST', '/letters', PERSON, {'token': token, 'count': '3'})
+            self.assertIn('Ready to send (22)', web.ask('GET', '/', PERSON)[2])
+            web.ask('POST', '/letters', PERSON, {'token': token, 'count': '7'})
+            self.assertIn('Ready to send (27)', web.ask('GET', '/', PERSON)[2], 'a count not offered becomes 5')
             web.ask('POST', '/reply', PERSON, {'token': token, 'ref': ref, 'text': 'We have received your request and will respond within 45 days.'})
             page = web.ask('GET', '/', PERSON)[2]
             self.assertIn('read.', page)
@@ -234,6 +241,36 @@ class NotifyTests(unittest.TestCase):
         self.assertFalse(notify.due(data, 'm', now=1000 + 2 * 86400))
         self.assertTrue(notify.due(data, 'm', now=1000 + 3 * 86400))
         self.assertTrue(notify.due(data, 'other', now=1001))
+
+
+class RankTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / 'src'))
+        from fdb_web import worker
+        self.worker = worker
+        self.state = {'profile': {'place': 'us_other'}, 'requests': {}, 'brokers': {
+            'ca-1': {'name': 'Alpha', 'email': 'privacy@alpha.example', 'website': 'https://alpha.example', 'source': 'california registry'},
+            'tx-1': {'name': 'Alpha', 'email': 'privacy@alpha.example', 'website': '', 'source': 'texas registry', 'same_as': 'ca-1'},
+            'or-1': {'name': 'Bravo', 'email': 'help@other.example', 'website': 'https://bravo.example', 'source': 'oregon registry'},
+            'more-1': {'name': 'Charlie', 'email': 'c@charlie.example', 'website': 'https://charlie.example', 'source': 'reported, with evidence'}}}
+
+    def test_registered_brokers_come_first_and_several_registries_count(self):
+        ranked = self.worker.scores(self.state)
+        self.assertGreater(ranked['ca-1'][0], ranked['or-1'][0])
+        self.assertGreater(ranked['or-1'][0], ranked['more-1'][0])
+        self.assertIn('registered in California, Texas', ranked['ca-1'][1])
+
+    def test_the_law_where_you_live_and_what_happened_here_move_a_broker(self):
+        self.state['profile']['place'] = 'oregon'
+        stats = {'ca-1': {'good': 0, 'bad': 3}, 'more-1': {'good': 2, 'bad': 0}}
+        ranked = self.worker.scores(self.state, stats)
+        self.assertGreater(ranked['or-1'][0], ranked['ca-1'][0])
+        self.assertIn('worked for 2 people here', ranked['more-1'][1])
+
+    def test_tally_counts_people_not_letters(self):
+        boards = [{'requests': [{'key': 'ca-1', 'state': 'done'}, {'key': 'ca-1', 'state': 'done'}, {'key': 'or-1', 'state': 'refused'}]},
+                  {'requests': [{'key': 'ca-1', 'state': 'bounced'}, {'key': 'more-1', 'state': 'sent'}]}]
+        self.assertEqual(users.tally(boards), {'ca-1': {'good': 1, 'bad': 1}, 'or-1': {'good': 0, 'bad': 1}})
 
 
 class PieceTests(unittest.TestCase):

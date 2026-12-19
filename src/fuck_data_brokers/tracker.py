@@ -19,16 +19,17 @@ def accept_letters_warning(state):
     state['letters_warning_accepted'] = True
 
 
-def prepare(state, limit=20, match='', forms=False, everything=False, confirm=None):
+def prepare(state, limit=20, match='', forms=False, everything=False, confirm=None, order=None):
     """Write first letters for brokers that have an email address and no request yet. `match` keeps it to
     brokers whose name contains that text. With `forms`, it is the brokers with no email address instead.
-    `confirm` is asked once, before the first letter is written, and returns whether to go ahead."""
+    `confirm` is asked once, before the first letter is written, and returns whether to go ahead.
+    `order` maps broker keys to a score: higher scores are written to first, then by name. Without it, by name."""
     profile, law = person.need_profile(state), person.law_of(state)
     # A broker that said "done" or "nothing here" is asked again after AGAIN_DAYS: they buy the same data again. No law sets the number.
     asked = {r['broker'] for r in state['requests'].values() if forms or r['state'] not in ('done', 'no_record') or r['sent_at'] > clock.now() - AGAIN_DAYS * clock.DAY}
     asked |= {state['brokers'][key].get('same_as') for key in asked if key in state['brokers']} - {None}  # a letter to one copy of a company asks the company
     skipped, want, made = set(state.get('skip', [])), str(match or '').strip().lower(), []
-    for key, broker in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()):
+    for key, broker in sorted(state['brokers'].items(), key=lambda item: (-(order or {}).get(item[0], 0), item[1]['name'].lower())):
         if len(made) >= limit:
             break
         if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or not app_ok(state, key, want) or profile['place'] not in broker.get('only', laws.PLACES) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):

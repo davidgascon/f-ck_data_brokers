@@ -16,6 +16,7 @@ from . import config as settings, notify, runner, users
 def refresh_all(config):
     failed = 0
     tell = notify.Settings()
+    boards = []
     for key in users.everyone(config):
         data = users.load(config, key)
         mailbox = users.mailbox_env(data)
@@ -24,7 +25,9 @@ def refresh_all(config):
                 continue
             out = runner.run(config, key, 'fdb_routine', {'limit': str(config.letters_per_batch), 'read_inbox': 'yes' if mailbox else ''}, mailbox)
             sys.stdout.write('%s: %d letters, %d reminders, %d waiting to send\n' % (key[:8], out.get('letters_written', 0), out.get('reminders_written', 0), out.get('waiting_to_send', 0)))
-            told = notify.maybe_notify(tell, config, key, users.load(config, key), runner.run(config, key, 'dashboard'))
+            board = runner.run(config, key, 'dashboard', {'stats': users.load_stats(config)})
+            boards.append(board)
+            told = notify.maybe_notify(tell, config, key, users.load(config, key), board)
             sys.stdout.write('%s: %s\n' % (key[:8], told))
         except runner.Failed as problem:
             failed += 1
@@ -32,6 +35,8 @@ def refresh_all(config):
         except (OSError, notify.smtplib.SMTPException) as problem:
             failed += 1
             sys.stderr.write('%s: the note could not be sent: %s\n' % (key[:8], problem))
+    if boards:
+        users.save_stats(config, users.tally(boards))  # which brokers worked for people here, to write to those first
     return 1 if failed else 0
 
 

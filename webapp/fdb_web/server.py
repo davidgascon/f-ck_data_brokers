@@ -121,6 +121,8 @@ def make_handler(config):
 
         def run(self, person, action, args=None):
             data = users.load(config, person.key)
+            if action in ('dashboard', 'write_ranked'):
+                args = dict(args or {}, stats=users.load_stats(config))
             return runner.run(config, person.key, action, args, users.mailbox_env(data))
 
         # --- requests ---
@@ -224,12 +226,17 @@ def make_handler(config):
                 flash.put(key, 'The broker list is up to date' + (': ' + str(out.get('new')) + ' new.' if out.get('new') else '.'))
                 return '/#write'
             if path == '/letters':
-                args = {'limit': str(config.letters_per_batch)}
+                count = f.get('count', '5')
+                if count not in ('1', '3', '5', '10', '20'):
+                    count = '5'
+                args = {'count': count}
                 if f.get('accept') == 'yes':
                     args['accept_warning'] = 'yes'
-                out = self.run(person, 'fdb_write_letters', args)
+                out = self.run(person, 'write_ranked', args)
                 written = out.get('written', 0)
-                flash.put(key, (str(written) + ' letters written. They are under "Ready to send".') if written else 'No new letters: every broker on the list has been asked, or is left out.')
+                names = ', '.join(views.e(l['broker']) for l in out.get('letters', []))
+                flash.put(key, (str(written) + (' letter' if written == 1 else ' letters') + ' written. They are under "Ready to send".') if written
+                          else 'No new letters: every broker on the list has been asked, or is left out.', 'ok', '<p class="small">' + names + '</p>' if names else '')
                 return '/#send' if written else '/'
             if path == '/sent':
                 out = self.run(person, 'fdb_mark_sent', {'refs': f.get('ref', '')})

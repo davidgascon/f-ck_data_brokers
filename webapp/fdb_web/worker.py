@@ -43,7 +43,7 @@ def dashboard():
         waiting = tracker.waiting_for_reply(request)
         sent_once = bool(request.get('sent_at'))
         requests.append({
-            'ref': request['ref'], 'broker': broker.get('name') or request['broker'], 'state': key, 'words': words.get(request['ref'], key),
+            'ref': request['ref'], 'broker': broker.get('name') or request['broker'], 'key': request['broker'], 'state': key, 'words': words.get(request['ref'], key),
             'group': GROUPS.get(key, 'responded'), 'responded': key in RESPONDED and (sent_once or key not in ('form', 'id_wall')),
             'sent': clock.day(request['sent_at']) if sent_once else '', 'sent_at': request.get('sent_at') or 0,
             'due': clock.day(request['due_at']) if waiting and request.get('due_at') else '',
@@ -74,6 +74,96 @@ def dashboard():
     }
 
 
+# --- Which brokers to write to first ------------------------------------------------------------------------------
+# No list says which brokers honor requests, so the score adds up signs that one will. Registered brokers have a
+# regulator watching (California's is the strictest), several registrations mean an established process, a deletion
+# page or a privacy address on their own domain means less chance of a bounce, and the law of where the person lives
+# binds brokers registered there. Then what happened to letters from everyone on this server: deleted or "nothing
+# here" counts for a broker, refused, ID demanded or bounced counts against.
+
+REGISTRY_POINTS = {'california registry': 40, 'texas registry': 20, 'oregon registry': 15}
+HOME_REGISTRY = {'california': 'california registry', 'texas': 'texas registry', 'oregon': 'oregon registry'}
+GOOD = ('done', 'no_record', 'suppressed')
+BAD = ('refused', 'id_wall', 'bounced', 'form_blocked')
+
+
+def domain(text):
+    text = str(text or '').lower().strip()
+    text = text.split('@', 1)[1] if '@' in text else text.split('//', 1)[-1]
+    parts = text.split('/', 1)[0].split(':', 1)[0].split('.')
+    return '.'.join(parts[-2:]) if len(parts) >= 2 else ''
+
+
+def scores(state, stats=None):
+    """broker key -> (score, the reasons in words). Higher is more likely to work."""
+    place = (state.get('profile') or {}).get('place', '')
+    groups = {}
+    for key, broker in state['brokers'].items():
+        groups.setdefault(broker.get('same_as') or key, []).append(broker)
+    stats = stats or {}
+    out = {}
+    for key, members in groups.items():
+        broker = state['brokers'].get(key)
+        if not broker:
+            continue
+        sources = {m.get('source', '').split(',')[0].strip() for m in members}
+        registries = sorted(s for s in sources if s in REGISTRY_POINTS)
+        score, why = 0, []
+        if registries:
+            best = max(registries, key=REGISTRY_POINTS.get)
+            score += REGISTRY_POINTS[best] + 8 * (len(registries) - 1)
+            why.append('registered in ' + ', '.join(r.split()[0].capitalize() for r in registries))
+        if HOME_REGISTRY.get(place) in sources:
+            score += 30
+            why.append('your state\'s law binds them')
+        if any(m.get('delete_url') for m in members):
+            score += 10
+            why.append('has a deletion page')
+        if broker.get('email') and domain(broker['email']) and domain(broker['email']) == domain(broker.get('website')):
+            score += 10
+        tally = stats.get(key) or {}
+        good, bad = int(tally.get('good', 0)), int(tally.get('bad', 0))
+        if good:
+            score += min(30, 15 * good)
+            why.append('worked for %d %s here' % (good, 'person' if good == 1 else 'people'))
+        if bad:
+            score -= min(60, 20 * bad)
+            why.append('refused or failed for %d %s here' % (bad, 'person' if bad == 1 else 'people'))
+        out[key] = (score, why)
+    return out
+
+
+def write_ranked(args):
+    """Like fdb_write_letters, most promising brokers first."""
+    from fuck_data_brokers import roster, storage, tracker
+    count = int(args.get('count') or 5)
+    if count not in (1, 3, 5, 10, 20):
+        raise ValueError('count must be 1, 3, 5, 10 or 20')
+    with storage.one_at_a_time():
+        state = storage.load()
+        roster.keep_current(state)
+        if str(args.get('accept_warning', '')).lower() == 'yes':
+            tracker.accept_letters_warning(state)
+        ranked = scores(state, args.get('stats'))
+        made = tracker.prepare(state, count, order={key: value[0] for key, value in ranked.items()})
+        storage.save(state)
+    return {'written': len(made), 'letters': [{'ref': r['ref'], 'broker': state['brokers'][r['broker']]['name'], 'why': ranked.get(r['broker'], (0, []))[1]} for r in made]}
+
+
+def next_up(state, stats=None, how_many=5):
+    """The brokers the next letters would go to, with why: the same order write_ranked uses."""
+    from fuck_data_brokers import laws, tracker
+    profile = state.get('profile') or {}
+    asked = {r['broker'] for r in state['requests'].values()}
+    asked |= {state['brokers'][k].get('same_as') for k in asked if k in state['brokers']} - {None}
+    skipped = set(state.get('skip', []))
+    ranked = scores(state, stats)
+    candidates = [(key, b) for key, b in state['brokers'].items() if b.get('email') and key not in asked and key not in skipped and not b.get('same_as')
+                  and tracker.app_ok(state, key, '') and tracker.business_ok(state, b, '') and profile.get('place') in b.get('only', laws.PLACES)]
+    candidates.sort(key=lambda kb: (-ranked.get(kb[0], (0,))[0], kb[1]['name'].lower()))
+    return [{'broker': b['name'], 'why': ranked.get(k, (0, []))[1]} for k, b in candidates[:how_many]], len(candidates)
+
+
 def places():
     from fuck_data_brokers import laws
     return [[key, value[0] if isinstance(value, (tuple, list)) else str(value)] for key, value in laws.PLACES.items()]
@@ -83,7 +173,14 @@ def act(action, args):
     if action == 'dashboard':
         out = dashboard()
         out['places'] = places()
+        if out['profile']:
+            from fuck_data_brokers import storage
+            with storage.one_at_a_time():
+                state = storage.load()
+            out['next_up'], out['not_asked'] = next_up(state, args.get('stats'))
         return out
+    if action == 'write_ranked':
+        return write_ranked(args)
     from fuck_data_brokers import mcp_server
     return mcp_server.call_tool(action, args)
 

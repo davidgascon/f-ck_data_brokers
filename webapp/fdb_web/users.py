@@ -73,3 +73,40 @@ def mailbox_env(data):
     if box.get('user'):
         env['FDB_IMAP_USER'] = box['user']
     return env
+
+
+GOOD = ('done', 'no_record', 'suppressed')
+BAD = ('refused', 'id_wall', 'bounced', 'form_blocked')
+
+
+def tally(boards):
+    """broker key -> {'good': people it worked for, 'bad': people it refused or failed}. Counts only, no names."""
+    out = {}
+    for board in boards:
+        seen = {}
+        for request in board.get('requests', []):
+            kind = 'good' if request['state'] in GOOD else 'bad' if request['state'] in BAD else ''
+            if kind and request.get('key'):
+                seen.setdefault(request['key'], set()).add(kind)
+        for key, kinds in seen.items():
+            for kind in kinds:
+                out.setdefault(key, {'good': 0, 'bad': 0})[kind] += 1
+    return out
+
+
+def save_stats(config, stats):
+    config.data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = config.data / 'broker_stats.json'
+    descriptor, temporary = tempfile.mkstemp(dir=str(config.data))
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as out:
+        json.dump(stats, out)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, str(target))
+
+
+def load_stats(config):
+    try:
+        data = json.loads((config.data / 'broker_stats.json').read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}

@@ -8,7 +8,7 @@ e = html.escape
 STYLE = '''
 :root{--bg:#f6f7f5;--card:#fff;--ink:#1d2321;--soft:#5d6863;--line:#dde3df;--accent:#2f6f4f;--accent-ink:#fff;--warn:#9a5b00;--bad:#a1302c;--good:#2f6f4f;--chip:#eef3f0}
 @media (prefers-color-scheme:dark){:root{--bg:#121614;--card:#1b201e;--ink:#e6ebe8;--soft:#9aa6a0;--line:#2c3430;--accent:#5fb489;--accent-ink:#0d1210;--warn:#e0a548;--bad:#e2726c;--good:#5fb489;--chip:#232b27}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--accent)}header{background:var(--card);border-bottom:1px solid var(--line)}
 .bar{max-width:980px;margin:0 auto;padding:.7rem 1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
 .brand{font-weight:700;margin-right:auto}.bar nav{display:flex;gap:.9rem;flex-wrap:wrap;font-size:.95rem}
@@ -33,7 +33,7 @@ label{display:block;margin:.6rem 0 .2rem;font-weight:600;font-size:.92rem}
 input[type=text],input[type=email],input[type=password],select,textarea{width:100%;padding:.5rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
 textarea{min-height:9rem}.check{display:flex;gap:.5rem;align-items:flex-start;font-weight:400}.check input{margin-top:.3rem}
 .flash{border-left:4px solid var(--accent)}.flash.bad{border-left-color:var(--bad)}.warn{color:var(--warn)}
-form.inline{display:inline}.m0{margin:0}
+form.inline{display:inline}.asksent{border:2px solid var(--accent);border-radius:10px;padding:.7rem .8rem;margin:.6rem 0;background:var(--chip)}select.narrow{width:auto;min-width:5rem}.m0{margin:0}
 '''
 
 SCRIPT = '''
@@ -42,6 +42,9 @@ function done(t){var o=b.textContent;b.textContent=t;setTimeout(function(){b.tex
 function old(){var t=document.createElement("textarea");t.value=v;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();
 var ok=false;try{ok=document.execCommand("copy")}catch(x){}document.body.removeChild(t);done(ok?"Copied":"Select it by hand")}
 if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(function(){done("Copied")},old)}else{old()}});
+document.addEventListener("click",function(ev){var a=ev.target.closest("[data-mailopen]");if(a){var card=a.closest(".mail");if(!card)return;
+var ask=card.querySelector(".asksent"),row=card.querySelector(".sentrow");if(ask){ask.hidden=false;if(row)row.hidden=true}return}
+var n=ev.target.closest("[data-notyet]");if(n){var c=n.closest(".mail");c.querySelector(".asksent").hidden=true;var r=c.querySelector(".sentrow");if(r)r.hidden=false}});
 document.addEventListener("submit",function(ev){var m=ev.target.getAttribute("data-confirm");if(m&&!confirm(m))ev.preventDefault()});
 '''
 
@@ -116,9 +119,9 @@ WEBMAIL_NAMES = {'gmail': 'Gmail', 'outlook': 'Outlook.com', 'office': 'Outlook 
 def mail_card(item, email, token):
     links = mail_links(item['to'], item['subject'], item['body'])
     mine = webmail_for(email)
-    buttons = ['<a class="btn" href="' + e(links['mailto']) + '">Open in my mail app</a>']
+    buttons = ['<a class="btn" data-mailopen href="' + e(links['mailto']) + '">Open in my mail app</a>']
     for key in ([mine] if mine else []) + [k for k in ('gmail', 'outlook', 'office') if k != mine]:
-        buttons.append('<a class="btn' + ('' if key == mine else ' alt') + '" href="' + e(links[key]) + '" target="_blank" rel="noopener noreferrer">'
+        buttons.append('<a class="btn' + ('' if key == mine else ' alt') + '" data-mailopen href="' + e(links[key]) + '" target="_blank" rel="noopener noreferrer">'
                        + e(WEBMAIL_NAMES[key]) + '</a>')
     return ('<div class="mail"><h3>' + e(item['broker']) + ' <span class="chip">' + e(label_words(item['label'])) + '</span></h3>'
             '<div class="small soft">To ' + e(item['to']) + ' · ' + e(item['subject']) + '</div>'
@@ -127,7 +130,10 @@ def mail_card(item, email, token):
             '<div class="row"><button type="button" class="alt" data-copy="' + e(item['to']) + '">Copy address</button>'
             '<button type="button" class="alt" data-copy="' + e(item['subject']) + '">Copy subject</button>'
             '<button type="button" class="alt" data-copy="' + e(item['body']) + '">Copy text</button></div><pre>' + e(item['body']) + '</pre></details>'
-            '<div class="row">' + post_button('/sent', token, 'I sent it', {'ref': item['ref_label']}, 'alt')
+            '<div class="asksent" hidden><p class="m0"><b>Did you send the email to ' + e(item['broker']) + '?</b></p><div class="row">'
+            + post_button('/sent', token, 'Yes, I sent it', {'ref': item['ref_label']})
+            + '<button type="button" class="alt" data-notyet>Not yet</button></div></div>'
+            '<div class="row sentrow">' + post_button('/sent', token, 'I sent it', {'ref': item['ref_label']}, 'alt')
             + ' <span class="small soft">Press after you hit send, so the clock starts and it is not offered again.</span></div></div>')
 
 
@@ -253,10 +259,20 @@ def dashboard(d, token, batch):
     if not d['brokers_known']:
         out.append('<div class="row">' + post_button('/brokers', token, 'Get the broker list') + '</div>')
     else:
-        out.append('<p class="small soft">' + str(d['brokers_known']) + ' brokers on the list; about ' + str(d['not_asked']) + ' not asked yet. Letters are written '
-                   + str(batch) + ' at a time so your mailbox is not flagged for sending too many.</p><form method="post" action="/letters">' + hidden(token)
-                   + ('<label class="check"><input type="checkbox" name="accept" value="yes" required><span>' + e(d['warning']) + ' I understand.</span></label>' if d['needs_warning'] else '')
-                   + '<div class="row"><button>Write the next ' + str(batch) + '</button></div></form>')
+        upcoming = d.get('next_up') or []
+        out.append('<p class="small soft">' + str(d['brokers_known']) + ' brokers on the list; ' + str(d['not_asked']) + ' not asked yet. '
+                   'The ones most likely to honor a request come first: registered with a state regulator (California first), '
+                   'with a deletion page, and those that worked for other people here.</p>'
+                   + ('<details><summary class="small">Next in line</summary><ol class="small">' + ''.join(
+                       '<li>' + e(u['broker']) + ('<span class="soft"> · ' + e('; '.join(u['why'])) + '</span>' if u['why'] else '') + '</li>' for u in upcoming)
+                      + '</ol></details>' if upcoming else '')
+                   + ('<form method="post" action="/letters">' + hidden(token)
+                      + ('<label class="check"><input type="checkbox" name="accept" value="yes" required><span>' + e(d['warning']) + ' I understand.</span></label>' if d['needs_warning'] else '')
+                      + '<label for="count">How many letters</label><div class="row"><select id="count" name="count" class="narrow">'
+                      + ''.join('<option value="%d"%s>%d</option>' % (n, ' selected' if n == 5 else '', n) for n in (1, 3, 5, 10, 20))
+                      + '</select><button>Write letters</button></div>'
+                      '<p class="small soft">A few at a time keeps your mailbox from being flagged for sending too many at once.</p></form>' if d['not_asked'] else
+                      '<p>Every broker on the list has been asked.</p>'))
     out.append('</div>')
 
     sections = []
