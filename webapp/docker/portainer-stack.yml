@@ -1,0 +1,57 @@
+# Portainer: Stacks -> Add stack -> Web editor. Paste this, replace every CHANGE-ME, deploy.
+# Portainer builds the image from your GitHub copy of this repository (git must be installed on the Docker host).
+# Settings live in the x-settings block below, so no env file is needed.
+
+x-settings: &settings
+  TZ: America/Los_Angeles
+  # Who may reach the server. With the proxy: the proxy's address. In test mode: your home network, e.g. a /16 or /24.
+  FDB_WEB_TRUSTED_PROXIES: "CHANGE-ME"
+  # Test mode: signs everyone in as this person, with no sign-in at all. Delete both lines once NPM and authentik are set up.
+  FDB_WEB_TEST_USER: "CHANGE-ME"
+  FDB_WEB_TEST_EMAIL: "you@example.com"
+  FDB_WEB_PUBLIC_URL: "https://fdb.example.com"
+  FDB_WEB_AUTHENTIK_URL: "https://auth.example.com"
+  FDB_WEB_PROXY_SECRET: ""
+  FDB_WEB_USER_GROUP: "fdb-users"
+  FDB_WEB_ADMIN_GROUP: "fdb-admins"
+  FDB_WEB_ENROLL_SLUG: "fdb-enrollment"
+  FDB_WEB_REFRESH_AT: "07:13"
+
+x-build: &build
+  context: https://github.com/CHANGE-ME/CHANGE-ME.git#main
+  dockerfile: webapp/docker/Dockerfile
+
+x-common: &common
+  image: fdb-web:local
+  build: *build
+  pull_policy: build
+  restart: unless-stopped
+  environment: *settings
+  volumes:
+    - fdb-data:/data
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  web:
+    <<: *common
+    container_name: fdb-web
+    ports:
+      - "8088:8088"
+
+  daily:
+    <<: *common
+    container_name: fdb-web-daily
+    command: ["python", "/app/webapp/run.py", "daily"]
+    depends_on:
+      - web
+    healthcheck:
+      disable: true
+
+volumes:
+  fdb-data:

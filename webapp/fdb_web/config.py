@@ -38,6 +38,10 @@ class Config:
         self.python = env.get('FDB_WEB_PYTHON') or ''
         self.secret_file = Path(env.get('FDB_WEB_SECRET_FILE') or self.data / 'secret.key')
         self.letters_per_batch = int(env.get('FDB_WEB_BATCH') or 20)
+        # Test mode, for trying it before the proxy is set up: every request with no sign-in headers counts as
+        # this one person, admin included. Only requests from FDB_WEB_TRUSTED_PROXIES still get in. Never leave it on.
+        self.test_user = ' '.join(str(env.get('FDB_WEB_TEST_USER') or '').split())[:60]
+        self.test_email = (env.get('FDB_WEB_TEST_EMAIL') or '').strip()[:254]
 
     def trusted_peer(self, address):
         try:

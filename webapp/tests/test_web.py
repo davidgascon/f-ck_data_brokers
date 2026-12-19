@@ -112,6 +112,32 @@ class GroupTests(unittest.TestCase):
             web.stop()
 
 
+class TestModeTests(unittest.TestCase):
+    def test_test_mode_signs_in_one_person_and_says_so(self):
+        web = Running(FDB_WEB_TEST_USER='david')
+        try:
+            status, _, page = web.ask('GET', '/')
+            self.assertEqual(status, 200)
+            self.assertIn('Test mode.', page)
+            self.assertEqual(web.ask('GET', '/admin')[0], 200)
+        finally:
+            web.stop()
+
+    def test_test_mode_still_refuses_untrusted_addresses(self):
+        web = Running(FDB_WEB_TEST_USER='david', FDB_WEB_TRUSTED_PROXIES='203.0.113.7')
+        try:
+            self.assertEqual(web.ask('GET', '/')[0], 403)
+        finally:
+            web.stop()
+
+    def test_without_test_mode_nobody_is_signed_in(self):
+        web = Running()
+        try:
+            self.assertEqual(web.ask('GET', '/')[0], 401)
+        finally:
+            web.stop()
+
+
 class ProxyTests(unittest.TestCase):
     def test_headers_from_an_untrusted_address_are_refused(self):
         web = Running(FDB_WEB_TRUSTED_PROXIES='203.0.113.7')

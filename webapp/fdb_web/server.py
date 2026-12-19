@@ -81,6 +81,8 @@ def make_handler(config):
 
         def show(self, title, body, who=None, status=200, admin=False):
             nonce = secrets.token_urlsafe(16)
+            if config.test_user:
+                body = views.test_banner() + body
             self.send(status, views.page(title, body, nonce, who, admin), nonce=nonce)
 
         def go(self, where):
@@ -102,6 +104,9 @@ def make_handler(config):
                 self.send(403, 'Forbidden', 'text/plain; charset=utf-8')
                 return None
             person = auth.from_headers(self.headers)
+            if person is None and config.test_user:
+                person = auth.Person('test:' + config.test_user, config.test_user, config.test_email, config.test_user,
+                                     {g for g in (config.user_group, config.admin_group) if g})
             if person is None:
                 self.show('Not signed in', views.message_page('Not signed in', 'This page must be opened through the sign-in proxy.'), status=401)
                 return None
@@ -325,6 +330,9 @@ def make_handler(config):
 
 def serve(config):
     server = ThreadingHTTPServer((config.bind, config.port), make_handler(config))
+    if config.test_user:
+        sys.stderr.write('WARNING: test mode is on. Everyone who can reach this server is signed in as %s. '
+                         'Remove FDB_WEB_TEST_USER once the proxy and authentik are set up.\n' % config.test_user)
     server.daemon_threads = True
     sys.stderr.write('fdb-web listening on %s:%d, data in %s\n' % (config.bind, config.port, config.data))
     try:

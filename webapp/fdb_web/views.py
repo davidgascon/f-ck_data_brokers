@@ -345,5 +345,10 @@ def admin_page(rows, token, invite=None, can_invite=False, join_url='/join'):
             '<table><thead><tr><th>Who</th><th>Progress</th><th>Last seen</th></tr></thead><tbody>' + table + '</tbody></table></div>')
 
 
+def test_banner():
+    return ('<div class="card flash bad"><p class="m0"><b>Test mode.</b> There is no sign-in: anyone who can open this page is you. '
+            'Remove FDB_WEB_TEST_USER once Nginx Proxy Manager and authentik are set up.</p></div>')
+
+
 def message_page(title, text):
     return '<div class="card"><h1>' + e(title) + '</h1><p>' + e(text) + '</p></div>'
